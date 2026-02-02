@@ -21,9 +21,44 @@ import torch.utils.checkpoint as checkpoint
 
 try:
     from timm.layers import DropPath, Mlp, trunc_normal_
-except ModuleNotFoundError:
-    # compatibility for older timm versions
-    from timm.models.layers import DropPath, Mlp, trunc_normal_
+except (ModuleNotFoundError, ImportError):
+    # compatibility for older timm versions (< 0.9.0)
+    from timm.models.layers import DropPath, trunc_normal_
+    try:
+        from timm.models.layers import Mlp
+    except ImportError:
+        # Mlp not available in timm < 0.5.0, define a compatible version
+        class Mlp(nn.Module):
+            """MLP as used in Vision Transformer, MLP-Mixer and related networks."""
+            def __init__(
+                self,
+                in_features,
+                hidden_features=None,
+                out_features=None,
+                act_layer=nn.GELU,
+                drop=0.0,
+            ):
+                super().__init__()
+                out_features = out_features or in_features
+                hidden_features = hidden_features or in_features
+                # Handle tuple drop rates (drop1, drop2) for each layer
+                if isinstance(drop, tuple):
+                    drop1, drop2 = drop
+                else:
+                    drop1 = drop2 = drop
+                self.fc1 = nn.Linear(in_features, hidden_features)
+                self.act = act_layer()
+                self.drop1 = nn.Dropout(drop1)
+                self.fc2 = nn.Linear(hidden_features, out_features)
+                self.drop2 = nn.Dropout(drop2)
+
+            def forward(self, x):
+                x = self.fc1(x)
+                x = self.act(x)
+                x = self.drop1(x)
+                x = self.fc2(x)
+                x = self.drop2(x)
+                return x
 from torch import Tensor
 
 from .model_misc import LayerScale
